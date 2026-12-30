@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check your marks</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f0;--card:#fff;--ink:#14261f;--line:#b9c9c1;--accent:#17614a;--on:#fff;--err:#a3271f}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a16;--card:#182520;--ink:#e4eee9;--line:#355046;--accent:#6fd0ae;--on:#0c1a14;--err:#ff9d94}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:26rem;margin:0 auto;padding:3rem 1rem}
+h1{font:600 2rem/1.2 Georgia,serif;margin:0 0 1.5rem}
+label{display:block;margin-bottom:1rem}
+input,button{box-sizing:border-box;width:100%;padding:.7rem;font:inherit;border-radius:4px}
+input{margin-top:.25rem;border:1px solid var(--line);background:var(--card);color:var(--ink);text-transform:uppercase}
+button{border:0;background:var(--accent);color:var(--on);font-weight:600;cursor:pointer}
+#msg{color:var(--err);min-height:1.5em}
+table{width:100%;border-collapse:collapse;background:var(--card)}
+th,td{padding:.6rem .75rem;border-bottom:1px solid var(--line);text-align:left}
+td{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<main>
+<h1>CSE215 marks</h1>
+<form id="f">
+<label>Student ID<input id="sid" required autocomplete="off"></label>
+<button id="btn">Show my marks</button>
+</form>
+<p id="msg" role="alert"></p>
+<table id="out"></table>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder();
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+$("f").onsubmit = async e => {
+  e.preventDefault();
+  $("msg").textContent = "";
+  $("out").replaceChildren();
+  $("btn").disabled = true;
+  try {
+    const res = await fetch("data.json", {cache: "no-store"});
+    if (!res.ok) throw new Error("load");
+    const data = await res.json();
+    const id = $("sid").value.trim().toUpperCase();
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(id)))]
+      .map(b => b.toString(16).padStart(2, "0")).join("");
+    const r = data[hash];
+    if (!r) throw new Error("bad");
+    const base = await crypto.subtle.importKey("raw",
+      enc.encode(id), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey(
+      {name: "PBKDF2", hash: "SHA-256", salt: bytes(r.s), iterations: 200000},
+      base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: bytes(r.i)}, key, bytes(r.c));
+    for (const [k, v] of JSON.parse(new TextDecoder().decode(plain))) {
+      const tr = $("out").insertRow();
+      const th = document.createElement("th");
+      th.textContent = k;
+      tr.append(th);
+      tr.insertCell().textContent = v;
+    }
+  } catch (err) {
+    $("msg").textContent = err.message === "load"
+      ? "Could not load the marks file. Try again later."
+      : "No marks found for this ID. Check it and try again.";
+  }
+  $("btn").disabled = false;
+};
+</script>
+</body>
+</html>
